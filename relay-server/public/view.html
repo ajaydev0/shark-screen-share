@@ -89,10 +89,15 @@
   const img = $('screen'), bar = $('bar'), label = $('label');
   const center = $('center'), lobby = $('lobby'), pinForm = $('pinForm');
 
-  // /view/CODE -> that room; /v or /view -> default single room (PIN-only link)
-  const seg = (location.pathname.replace(/\/$/, '').split('/').pop() || '').toUpperCase();
-  const room = (seg === '' || seg === 'V' || seg === 'VIEW') ? 'MAIN' : seg;
-  let pin = new URLSearchParams(location.hash.slice(1)).get('pin') || '';
+  // /123456 -> default room, PIN from the path; /view/CODE -> that room; /v or /view -> default room
+  const parts = location.pathname.replace(/^\/+|\/+$/g, '').split('/');
+  let room, pinFromPath = '';
+  if (parts.length === 1 && /^\d{6}$/.test(parts[0])) { room = 'MAIN'; pinFromPath = parts[0]; }
+  else {
+    const seg = (parts[parts.length - 1] || '').toUpperCase();
+    room = (seg === '' || seg === 'V' || seg === 'VIEW') ? 'MAIN' : seg;
+  }
+  let pin = pinFromPath || new URLSearchParams(location.hash.slice(1)).get('pin') || '';
 
   let ws, retry, objUrl = null, pending = null, decoding = false;
   let live = false, control = false, watching = false;

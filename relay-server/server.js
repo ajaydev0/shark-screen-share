@@ -237,8 +237,12 @@ const server = http.createServer((req, res) => {
     res.end(body);
   };
   if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', INDEX_HTML);
-  // /v or /view (no code) -> default single room (PIN-only link); /view/CODE -> named room
+  // Viewer pages:
+  //   /123456            -> default room, PIN taken straight from the path (shortest link)
+  //   /v or /view        -> default room, PIN from #pin= (or prompt)
+  //   /view/CODE         -> named room
   if (url.pathname === '/v' || url.pathname === '/view' ||
+      /^\/\d{6}\/?$/.test(url.pathname) ||
       /^\/view\/[A-Za-z0-9]{3,12}\/?$/.test(url.pathname)) {
     return send(200, 'text/html; charset=utf-8', VIEW_HTML);
   }

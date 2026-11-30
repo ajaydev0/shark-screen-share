@@ -112,8 +112,7 @@ class MainActivity : AppCompatActivity() {
         binding.lanUrlText.setOnClickListener { copy(it as TextView) }
         binding.shareButton.setOnClickListener {
             val s = ScreenCaptureService.state
-            val url = s.publicUrl ?: return@setOnClickListener
-            val text = if (s.pin != null) getString(R.string.share_text, url, s.pin) else url
+            val text = s.shareUrl ?: s.publicUrl ?: return@setOnClickListener
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)

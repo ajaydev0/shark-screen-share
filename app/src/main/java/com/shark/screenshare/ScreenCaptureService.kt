@@ -203,6 +203,7 @@ class ScreenCaptureService : Service() {
 
         // Internet viewer through the relay server (optional)
         var publicUrl: String? = null
+        var shareUrl: String? = null
         var pin: String? = null
         if (relayUrl != null) {
             val cr = customRoom?.trim()?.uppercase()
@@ -221,7 +222,13 @@ class ScreenCaptureService : Service() {
                 customPin != null && PIN_REGEX.matches(customPin) -> customPin
                 else -> String.format(Locale.US, "%06d", random.nextInt(1_000_000))
             }
-            publicUrl = "$relayUrl/$viewPath"
+            // Shortest link for the default room with a PIN: put the PIN straight in the path (/123456).
+            publicUrl = if (viewPath == "v" && pin != null) "$relayUrl/$pin" else "$relayUrl/$viewPath"
+            shareUrl = when {
+                viewPath == "v" && pin != null -> publicUrl            // PIN already in the path
+                pin != null -> "$publicUrl#pin=$pin"                   // named room: PIN in the hash
+                else -> publicUrl
+            }
             relay = RelayClient(relayUrl, room, pin ?: "", frames, object : RelayClient.Listener {
                 override fun onStatus(status: RelayClient.Status) = updateState { it.copy(relayStatus = status) }
                 override fun onViewers(count: Int) = updateState { it.copy(viewers = count) }
@@ -245,6 +252,7 @@ class ScreenCaptureService : Service() {
                 running = true,
                 lanUrl = lanUrl,
                 publicUrl = publicUrl,
+                shareUrl = shareUrl,
                 pin = pin,
                 audioOn = audioOn,
                 relayStatus = if (relayUrl != null) it.relayStatus ?: RelayClient.Status.CONNECTING else null,
