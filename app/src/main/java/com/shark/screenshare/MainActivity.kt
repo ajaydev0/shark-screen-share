@@ -19,8 +19,14 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.shark.screenshare.appcontrol.AppControlService
+import com.shark.screenshare.appcontrol.AppControlStore
+import com.shark.screenshare.appcontrol.ServiceStatusActivity
+import com.shark.screenshare.appcontrol.UpdateActivity
 import com.shark.screenshare.databinding.ActivityMainBinding
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class MainActivity : AppCompatActivity() {
@@ -113,6 +119,37 @@ class MainActivity : AppCompatActivity() {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
             }, null))
+        }
+
+        checkRemoteAppControl()
+    }
+
+    /**
+     * Remote App Controller: on startup, ask the dashboard whether the app is under maintenance or
+     * has a pending update, and gate accordingly. Fail-safe — any failure lets the app continue,
+     * except a previously-fetched mandatory update, which keeps gating even offline.
+     */
+    private fun checkRemoteAppControl() {
+        lifecycleScope.launch {
+            val model = AppControlService(this@MainActivity).check()
+            if (model != null) {
+                val service = model.service
+                val version = model.version
+                when {
+                    !service.isActive ->
+                        startActivity(ServiceStatusActivity.intent(this@MainActivity, service))
+                    version != null && version.updateAvailable -> {
+                        AppControlStore.cachePendingUpdate(this@MainActivity, version)
+                        startActivity(UpdateActivity.intent(this@MainActivity, version))
+                    }
+                    else -> AppControlStore.clearPendingUpdate(this@MainActivity) // online, up to date
+                }
+            } else {
+                // Offline / failed: still enforce a mandatory update fetched earlier (anti-bypass).
+                AppControlStore.offlinePendingUpdate(this@MainActivity)?.let {
+                    startActivity(UpdateActivity.intent(this@MainActivity, it))
+                }
+            }
         }
     }
 

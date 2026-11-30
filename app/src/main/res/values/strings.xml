@@ -52,6 +52,18 @@
     <string name="no_network">No Wi-Fi/hotspot IP found. Connect to Wi-Fi or set a relay server.</string>
     <string name="copied">Link copied</string>
     <string name="capture_denied">Screen capture permission denied</string>
+
+    <!-- Remote App Controller -->
+    <string name="svc_title_default">Under Maintenance</string>
+    <string name="svc_message_default">We are performing scheduled maintenance. Please check back shortly.</string>
+    <string name="svc_retry">Retry</string>
+    <string name="upd_title_default">New Update Available</string>
+    <string name="upd_message_default">Performance improvements and bug fixes.</string>
+    <string name="upd_button_default">Update Now</string>
+    <string name="upd_button_playstore">Update on Play Store</string>
+    <string name="upd_button_website">Download Update</string>
+    <string name="upd_no_link">No update link available.</string>
+    <string name="upd_no_browser">No app available to open the update link.</string>
     <string name="battery_title">Keep sharing in the background</string>
     <string name="battery_msg">To keep the screen sharing when the screen is off or you leave the app, allow this app to run without battery restrictions.\n\nOn Xiaomi/Poco also: lock the app in Recents, and turn on Autostart.</string>
 

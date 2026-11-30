@@ -28,6 +28,16 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".appcontrol.ServiceStatusActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ScreenShare" />
+
+        <activity
+            android:name=".appcontrol.UpdateActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Shark.Overlay" />
+
         <service
             android:name=".ScreenCaptureService"
             android:exported="false"
