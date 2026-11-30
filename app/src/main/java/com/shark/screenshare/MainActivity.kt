@@ -67,7 +67,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.serverInput.setText(prefs.getString(KEY_RELAY_URL, ""))
-        binding.roomInput.setText(prefs.getString(KEY_ROOM, ""))
         binding.pinInput.setText(prefs.getString(KEY_PIN, ""))
         binding.audioSwitch.isChecked = prefs.getBoolean(KEY_AUDIO, false)
         binding.audioSwitch.setOnCheckedChangeListener { _, checked ->
@@ -157,12 +156,8 @@ class MainActivity : AppCompatActivity() {
         val relayUrl = (prefs.getString(KEY_RELAY_URL, null)?.trim()?.trimEnd('/')
             ?.takeIf { it.toHttpUrlOrNull() != null }) ?: DEFAULT_RELAY_URL
 
-        val room = binding.roomInput.text?.toString()?.trim()?.uppercase().orEmpty()
-        if (room.isNotEmpty() && !Regex("^[A-Z0-9]{6}$").matches(room)) {
-            binding.roomLayout.error = getString(R.string.invalid_room)
-            return
-        }
-        binding.roomLayout.error = null
+        // Room code removed from the UI: always use the default PIN-only room.
+        val room = ""
 
         val requirePin = binding.pinSwitch.isChecked
         val pin = binding.pinInput.text?.toString()?.trim().orEmpty()
@@ -290,7 +285,6 @@ class MainActivity : AppCompatActivity() {
         binding.pinSwitch.isEnabled = !s.running
         binding.audioSwitch.isEnabled = !s.running
         binding.autoSwitch.isEnabled = !s.running
-        binding.roomLayout.isEnabled = !s.running
         binding.pinLayout.isEnabled = !s.running && binding.pinSwitch.isChecked
         if (s.publicUrl != null) {
             // The link (server URL) is hidden; it's only sent via the "Share link" button.
