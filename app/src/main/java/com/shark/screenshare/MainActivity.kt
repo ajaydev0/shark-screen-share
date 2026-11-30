@@ -57,6 +57,10 @@ class MainActivity : AppCompatActivity() {
             requestScreenCapture()
         }
 
+    // Used by the dedicated "Notifications" permission button (just refreshes the UI).
+    private val notifButtonLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshPermissionButtons() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -108,6 +112,7 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean(KEY_AUTOSTART, checked).apply()
         }
 
+        setupPermissionButtons()
         val askedBatteryNow = maybeAskBatteryExemption()
         binding.publicUrlText.setOnClickListener { copy(it as TextView) }
         binding.lanUrlText.setOnClickListener { copy(it as TextView) }
@@ -137,6 +142,7 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean(KEY_CONTROL, false).apply()
         }
         binding.controlSwitch.isChecked = prefs.getBoolean(KEY_CONTROL, false)
+        refreshPermissionButtons()
         ScreenCaptureService.onStateChanged = { render(it) }
         render(ScreenCaptureService.state)
     }
@@ -212,6 +218,61 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestScreenCapture() {
         captureLauncher.launch(projectionManager.createScreenCaptureIntent())
+    }
+
+    // ---- per-permission buttons ----
+    private fun setupPermissionButtons() {
+        binding.btnNotif.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifButtonLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                openAppDetails() // already granted / not needed: let the user review it
+            }
+        }
+        binding.btnBattery.setOnClickListener {
+            runCatching {
+                @SuppressLint("BatteryLife")
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData("package:$packageName".toUri())
+                startActivity(i)
+            }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+        }
+        binding.btnAccessibility.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+        binding.btnAutostart.setOnClickListener {
+            // MIUI/Poco autostart manager; fall back to the app's details page.
+            val miui = Intent().setClassName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity"
+            )
+            if (!tryStart(miui)) openAppDetails()
+        }
+    }
+
+    private fun refreshPermissionButtons() {
+        val notifOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        binding.btnNotif.setText(if (notifOk) R.string.perm_notif_ok else R.string.perm_notif)
+
+        val batteryOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        binding.btnBattery.setText(if (batteryOk) R.string.perm_battery_ok else R.string.perm_battery)
+
+        val a11yOk = RemoteControlService.isEnabled(this)
+        binding.btnAccessibility.setText(if (a11yOk) R.string.perm_accessibility_ok else R.string.perm_accessibility)
+    }
+
+    private fun tryStart(intent: Intent): Boolean =
+        runCatching { startActivity(intent); true }.getOrDefault(false)
+
+    private fun openAppDetails() {
+        tryStart(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData("package:$packageName".toUri())
+        )
     }
 
     private fun copy(view: TextView) {

@@ -3,23 +3,41 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- shark fin -->
+    <!-- mask face (white) -->
     <path
-        android:fillColor="#39FF14"
-        android:pathData="M54,28 L73,53 L35,53 Z" />
-    <!-- terminal prompt: chevron -->
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22 C70,22 80,34 80,47 C80,59 74,71 54,90 C34,71 28,59 28,47 C28,34 38,22 54,22 Z" />
+    <!-- eyebrows (angled, menacing) -->
     <path
-        android:strokeColor="#39FF14"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"
-        android:pathData="M39,61 L55,74 L39,87" />
-    <!-- terminal prompt: underscore -->
+        android:fillColor="#0A0A0A"
+        android:pathData="M33,40 L51,44 L50,47 L33,43 Z" />
     <path
-        android:strokeColor="#39FF14"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M62,87 L77,87" />
+        android:fillColor="#0A0A0A"
+        android:pathData="M57,44 L75,40 L75,43 L58,47 Z" />
+    <!-- eyes -->
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M35,48 C39,43 47,43 50,48 C47,52 39,52 35,48 Z" />
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M58,48 C61,43 69,43 73,48 C69,52 61,52 58,48 Z" />
+    <!-- handlebar mustache -->
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M54,59 C48,67 40,69 34,61 C40,65 48,64 54,61 Z" />
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M54,59 C60,67 68,69 74,61 C68,65 60,64 54,61 Z" />
+    <!-- soul patch -->
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M52,67 L56,67 L55,72 L53,72 Z" />
+    <!-- smile -->
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M44,73 C50,78 58,78 64,73 C58,75 50,75 44,73 Z" />
+    <!-- pointed goatee -->
+    <path
+        android:fillColor="#0A0A0A"
+        android:pathData="M50,76 L54,90 L58,76 C56,79 52,79 50,76 Z" />
 </vector>
