@@ -1,0 +1,63 @@
+<resources>
+    <string name="app_name">Screen Share</string>
+    <string name="start_sharing">Start Screen Share</string>
+    <string name="stop_sharing">Stop Screen Share</string>
+    <string name="status_idle">Screen sharing is off</string>
+    <string name="status_live">🔴 LIVE — your screen is being shared</string>
+
+    <string name="server_hint">Relay server URL (for internet sharing)</string>
+    <string name="server_helper">e.g. https://screenshare-relay.onrender.com — leave empty to share on the same Wi-Fi only</string>
+    <string name="invalid_url">Enter a valid http:// or https:// URL</string>
+
+    <string name="room_hint">Fixed room code (optional)</string>
+    <string name="room_helper">6 letters/numbers, e.g. 7FM6RU. Leave empty for a short PIN-only link (…/v), one phone at a time.</string>
+    <string name="pin_hint">Fixed PIN (optional)</string>
+    <string name="pin_input_helper">6 digits, e.g. 000000. Leave empty for a new PIN each time.</string>
+    <string name="invalid_room">Room code must be exactly 6 letters or numbers</string>
+    <string name="invalid_pin">PIN must be exactly 6 digits</string>
+
+    <string name="pin_switch">Require a PIN (password)</string>
+    <string name="pin_switch_helper">Off: anyone with the link can watch without a PIN. On: viewers must enter a 6-digit PIN.</string>
+    <string name="no_pin_label">No PIN — anyone with the link can watch</string>
+
+    <string name="internet_title">🌍 Internet link — works from anywhere</string>
+    <string name="lan_title">📶 Same Wi-Fi link</string>
+    <string name="pin_label">PIN: %1$s</string>
+    <string name="share_link">Share link</string>
+    <string name="share_text">Watch my screen live: %1$s#pin=%2$s</string>
+    <string name="relay_connecting">Connecting to server… (a sleeping free server can take up to a minute to wake)</string>
+    <string name="relay_reconnecting">Connection lost — reconnecting…</string>
+    <string name="relay_rejected">Server rejected this room. Stop and start again.</string>
+    <plurals name="relay_connected">
+        <item quantity="one">Connected · %d viewer</item>
+        <item quantity="other">Connected · %d viewers</item>
+    </plurals>
+
+    <string name="notif_channel">Screen sharing</string>
+    <string name="notif_title">Sharing your screen</string>
+    <string name="notif_starting">Starting…</string>
+    <string name="notif_internet">%1$s  ·  PIN %2$s  ·  %3$d watching</string>
+    <string name="notif_internet_nopin">%1$s  ·  no PIN  ·  %2$d watching</string>
+    <string name="notif_stop">Stop</string>
+    <string name="no_network">No Wi-Fi/hotspot IP found. Connect to Wi-Fi or set a relay server.</string>
+    <string name="copied">Link copied</string>
+    <string name="capture_denied">Screen capture permission denied</string>
+    <string name="battery_title">Keep sharing in the background</string>
+    <string name="battery_msg">To keep the screen sharing when the screen is off or you leave the app, allow this app to run without battery restrictions.\n\nOn Xiaomi/Poco also: lock the app in Recents, and turn on Autostart.</string>
+
+    <string name="a11y_label">Screen Share remote touch</string>
+    <string name="a11y_description">Lets people watching your shared screen tap, swipe and press Back/Home on this phone. Only active while sharing with \"Allow touch control\" turned on.</string>
+    <string name="auto_switch">Auto-start sharing when the app opens</string>
+    <string name="auto_helper">Opening the app starts sharing straight away — you only tap Android\'s \"Start now\". Turn off to use the button instead.</string>
+
+    <string name="audio_switch">Share app sound</string>
+    <string name="audio_helper">Sends the phone\'s media/app sound to viewers. Needs Android 10+. DRM-protected audio (e.g. Netflix) and some apps can\'t be captured. Internet link only. Your microphone is NOT shared.</string>
+    <string name="audio_on_label">🔊 Audio on</string>
+
+    <string name="control_switch">Allow touch control from viewers</string>
+    <string name="control_helper">Viewers with the link + PIN can tap and swipe on this phone</string>
+    <string name="control_dialog_title">Enable remote touch</string>
+    <string name="control_dialog_msg">Android needs you to turn this on once:\n\nSettings → Accessibility → Installed apps → \"Screen Share remote touch\" → On\n\nThen come back and turn on the switch again.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="cancel">Cancel</string>
+</resources>

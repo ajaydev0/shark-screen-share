@@ -1,0 +1,275 @@
+'use strict';
+
+/*
+ * Screen Share relay
+ *
+ *   Phone  --(WebSocket /ws/publish?room=ABC123&pin=123456, binary JPEG frames)-->  server
+ *   Browser --(WebSocket /ws/view?room=ABC123&pin=123456)--> server --> frames
+ *
+ *   GET /             -> join page (enter room code + PIN)
+ *   GET /view/ABC123  -> viewer page (PIN can be passed as #pin=123456)
+ *   GET /health       -> "ok"
+ *
+ * Close codes: 4001 bad params, 4003 wrong PIN, 4004 not live, 4009 room taken,
+ *              4010 replaced by newer publisher, 4013 room full, 4029 too many PIN attempts.
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_FRAME_BYTES = 2 * 1024 * 1024;
+const VIEWER_BUFFER_LIMIT = 1024 * 1024;   // skip frames for slow viewers instead of queueing
+const ROOM_GRACE_MS = 60_000;              // keep room alive while the phone reconnects
+const MAX_PIN_FAILURES = 5;
+const PIN_BLOCK_MS = 60_000;
+const MAX_VIEWERS_PER_ROOM = 20;
+const ROOM_RE = /^[A-Z0-9]{3,12}$/;
+const PIN_RE = /^\d{6}$/;
+const DEFAULT_ROOM = 'MAIN'; // single-room / PIN-only mode (viewer opens /v, phone leaves room empty)
+const resolveRoom = (raw) => (raw && raw.trim() ? raw.trim().toUpperCase() : DEFAULT_ROOM);
+const validRoom = (code) => code === DEFAULT_ROOM || ROOM_RE.test(code);
+
+const readPage = (f) => fs.readFileSync(path.join(__dirname, 'public', f));
+const INDEX_HTML = readPage('index.html');
+const VIEW_HTML = readPage('view.html');
+
+/** code -> { code, pin, publisher, viewers:Set, lastFrame, expiry } */
+const rooms = new Map();
+/** ip -> { count, until } */
+const failures = new Map();
+
+function clientIp(req) {
+  // Behind Render/Railway/Fly the platform proxy appends the real client IP as the LAST entry.
+  const xf = req.headers['x-forwarded-for'];
+  if (typeof xf === 'string' && xf.length) {
+    const parts = xf.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function pinMatches(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function isBlocked(ip) {
+  const f = failures.get(ip);
+  return !!f && f.count >= MAX_PIN_FAILURES && f.until > Date.now();
+}
+
+function recordFailure(ip) {
+  const now = Date.now();
+  let f = failures.get(ip);
+  if (!f || f.until <= now) f = { count: 0, until: 0 };
+  f.count += 1;
+  f.until = now + PIN_BLOCK_MS;
+  failures.set(ip, f);
+}
+
+function sendJson(ws, obj) {
+  if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function notifyViewerCount(room) {
+  sendJson(room.publisher, { type: 'viewers', count: room.viewers.size });
+}
+
+function statusOf(room) {
+  return { type: 'status', live: !!room.publisher, control: !!room.publisher && room.control };
+}
+
+function broadcastStatus(room) {
+  const s = statusOf(room);
+  for (const v of room.viewers) sendJson(v, s);
+}
+
+const INPUT_ACTIONS = new Set(['tap', 'longpress', 'swipe', 'back', 'home', 'recents', 'notifications']);
+const MAX_INPUTS_PER_SEC = 20;
+const unit = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+const ms = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || lo)));
+
+/** Only well-formed, clamped input commands are forwarded to the phone. */
+function sanitizeInput(raw) {
+  if (raw.length > 512) return null;
+  let m;
+  try { m = JSON.parse(raw); } catch (_) { return null; }
+  if (!m || m.type !== 'input' || !INPUT_ACTIONS.has(m.action)) return null;
+  const out = { type: 'input', action: m.action };
+  if (m.action === 'tap') Object.assign(out, { x: unit(m.x), y: unit(m.y) });
+  if (m.action === 'longpress') Object.assign(out, { x: unit(m.x), y: unit(m.y), duration: ms(m.duration, 500, 3000) });
+  if (m.action === 'swipe') {
+    Object.assign(out, { x1: unit(m.x1), y1: unit(m.y1), x2: unit(m.x2), y2: unit(m.y2), duration: ms(m.duration, 50, 3000) });
+  }
+  return out;
+}
+
+// null pin = open room (no password). Both null -> equal.
+function pinEq(a, b) {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  return pinMatches(a, b);
+}
+
+function onPublisher(ws, url) {
+  const code = resolveRoom(url.searchParams.get('room'));
+  const rawPin = url.searchParams.get('pin') || '';
+  const pin = rawPin === '' ? null : rawPin; // empty => open room
+  if (!validRoom(code) || (pin !== null && !PIN_RE.test(pin))) return ws.close(4001, 'bad params');
+
+  let room = rooms.get(code);
+  if (room) {
+    if (!pinEq(pin, room.pin)) return ws.close(4009, 'room taken');
+    clearTimeout(room.expiry);
+    room.expiry = null;
+    if (room.publisher && room.publisher !== ws) room.publisher.close(4010, 'replaced');
+  } else {
+    room = { code, pin, publisher: null, viewers: new Set(), lastFrame: null, expiry: null, control: false };
+    rooms.set(code, room);
+  }
+  room.publisher = ws;
+  room.control = false; // phone re-announces it after connecting
+  console.log(`[${code}] publisher connected (${rooms.size} rooms)`);
+  notifyViewerCount(room);
+  broadcastStatus(room);
+
+  ws.on('message', (data, isBinary) => {
+    if (room.publisher !== ws) return;
+    if (!isBinary) {
+      try {
+        const m = JSON.parse(data.toString());
+        if (m && m.type === 'control') {
+          room.control = !!m.enabled;
+          console.log(`[${code}] touch control ${room.control ? 'ON' : 'OFF'}`);
+          broadcastStatus(room);
+        }
+      } catch (_) {}
+      return;
+    }
+    // First byte tags the payload: 1 = video JPEG, 2 = audio PCM. Only video is cached for late joiners.
+    if (data.length && data[0] === 1) room.lastFrame = data;
+    for (const v of room.viewers) {
+      // Only viewers who pressed "Show screen" (watching) receive frames/audio.
+      if (v.watching && v.readyState === v.OPEN && v.bufferedAmount < VIEWER_BUFFER_LIMIT) {
+        v.send(data, { binary: true });
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    if (room.publisher !== ws) return;
+    room.publisher = null;
+    room.control = false;
+    room.lastFrame = null; // don't serve a stale frame as if it were live
+    console.log(`[${code}] publisher disconnected`);
+    broadcastStatus(room);
+    room.expiry = setTimeout(() => {
+      if (room.publisher) return;
+      for (const v of room.viewers) v.close(4004, 'ended');
+      rooms.delete(code);
+      console.log(`[${code}] room closed`);
+    }, ROOM_GRACE_MS);
+  });
+}
+
+function onViewer(ws, url, req) {
+  const ip = clientIp(req);
+  const code = resolveRoom(url.searchParams.get('room'));
+  const pin = url.searchParams.get('pin') || '';
+  if (!validRoom(code)) return ws.close(4001, 'bad params');
+  if (isBlocked(ip)) return ws.close(4029, 'too many attempts');
+
+  const room = rooms.get(code);
+  if (!room) return ws.close(4004, 'not live');
+  if (room.pin !== null) { // password-protected room
+    if (pin === '') return ws.close(4003, 'pin required'); // just opening the link: no penalty
+    if (!PIN_RE.test(pin) || !pinMatches(pin, room.pin)) {
+      recordFailure(ip);
+      return ws.close(4003, 'wrong pin');
+    }
+    failures.delete(ip);
+  }
+  if (room.viewers.size >= MAX_VIEWERS_PER_ROOM) return ws.close(4013, 'room full');
+
+  ws.watching = false; // becomes true when the viewer presses "Show screen"
+  room.viewers.add(ws);
+  notifyViewerCount(room);
+  sendJson(ws, statusOf(room)); // lets the page show Online/Offline before any frame
+
+  // Messages from the viewer: { type:'watch', on } to start/stop the stream, { type:'input', ... } for touch.
+  let windowStart = 0;
+  let inWindow = 0;
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) return;
+    let m;
+    try { m = JSON.parse(data.toString()); } catch (_) { return; }
+    if (!m) return;
+    if (m.type === 'watch') {
+      ws.watching = !!m.on;
+      if (ws.watching && room.publisher && room.lastFrame) ws.send(room.lastFrame, { binary: true });
+      return;
+    }
+    if (m.type === 'input') {
+      if (!room.control || !room.publisher) return;
+      const now = Date.now();
+      if (now - windowStart > 1000) { windowStart = now; inWindow = 0; }
+      if (++inWindow > MAX_INPUTS_PER_SEC) return;
+      const cmd = sanitizeInput(data.toString());
+      if (cmd) sendJson(room.publisher, cmd);
+    }
+  });
+
+  ws.on('close', () => {
+    room.viewers.delete(ws);
+    notifyViewerCount(room);
+  });
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const send = (status, type, body) => {
+    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' });
+    res.end(body);
+  };
+  if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', INDEX_HTML);
+  // /v or /view (no code) -> default single room (PIN-only link); /view/CODE -> named room
+  if (url.pathname === '/v' || url.pathname === '/view' ||
+      /^\/view\/[A-Za-z0-9]{3,12}\/?$/.test(url.pathname)) {
+    return send(200, 'text/html; charset=utf-8', VIEW_HTML);
+  }
+  if (url.pathname === '/health') return send(200, 'text/plain', 'ok');
+  send(404, 'text/plain', 'Not found');
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://localhost');
+  const role = url.pathname === '/ws/publish' ? 'publish' : url.pathname === '/ws/view' ? 'view' : null;
+  if (!role) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('error', () => {});
+    if (role === 'publish') onPublisher(ws, url);
+    else onViewer(ws, url, req);
+  });
+});
+
+// Heartbeat: drop dead connections and keep proxies from idling us out.
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+  const now = Date.now();
+  for (const [ip, f] of failures) if (f.until <= now) failures.delete(ip);
+}, 25_000).unref();
+
+server.listen(PORT, () => console.log(`Screen Share relay listening on :${PORT}`));

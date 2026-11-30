@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Screen</title>
+<style>
+  :root { --bg:#0b0b0b; --fg:#e6e6e6; --muted:#8a8a8a; --accent:#e53935; --card:#161616; --line:#2a2a2a; --ok:#43a047; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+               font-family:system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
+  #stage { position:fixed; inset:0; bottom:var(--toolbar,0px); display:flex; align-items:center; justify-content:center; }
+  body.control.watching { --toolbar:64px; }
+  #screen { max-width:100%; max-height:100%; display:none; user-select:none; -webkit-user-drag:none; }
+  body.control.watching #screen { cursor:pointer; touch-action:none; }
+
+  #bar { position:fixed; top:10px; left:10px; display:flex; gap:8px; align-items:center; font-size:13px;
+         background:#000b; padding:6px 12px; border-radius:999px; z-index:3; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); }
+  #bar.online .dot { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  #bar.watching .dot { background:var(--accent); animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+
+  #sound, #fs { position:fixed; top:10px; z-index:3; background:#000b; color:var(--fg); border:0;
+        border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; display:none; }
+  #fs { right:10px; } #sound { right:66px; } #sound.on { background:#43a047cc; }
+  body.watching #sound, body.watching #fs { display:block; }
+
+  /* centered panels (lobby + pin) */
+  #center { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px 24px;
+           width:min(340px, 100%); box-sizing:border-box; text-align:center; }
+  .big { font-size:20px; font-weight:600; margin-bottom:6px; }
+  .sub { color:var(--muted); font-size:14px; margin-bottom:18px; min-height:1em; }
+  .statusLine { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:14px; font-size:15px; }
+  .statusLine .d { width:10px; height:10px; border-radius:50%; background:var(--muted); }
+  .statusLine.online .d { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  button.primary { font:inherit; font-size:18px; font-weight:600; padding:14px 20px; border-radius:10px;
+                   border:0; width:100%; color:#fff; background:var(--accent); cursor:pointer; }
+  button.primary:disabled { background:#3a3a3a; color:#888; cursor:not-allowed; }
+  input { font:inherit; font-size:18px; padding:12px; border-radius:8px; width:100%; box-sizing:border-box;
+          border:1px solid var(--line); background:#0d0d0d; color:var(--fg); letter-spacing:.3em; text-align:center; }
+  .err { color:#ff8a80; font-size:14px; min-height:1em; margin-top:8px; }
+
+  #toolbar { position:fixed; left:0; right:0; bottom:0; height:64px; display:none; justify-content:center;
+             align-items:center; gap:12px; background:#111; border-top:1px solid var(--line); z-index:3; }
+  body.control.watching #toolbar { display:flex; }
+  #toolbar button { background:#222; color:var(--fg); border:0; border-radius:10px; min-width:64px; height:44px;
+                    font-size:20px; cursor:pointer; }
+  #toolbar button:active { background:#333; }
+  .ripple { position:fixed; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%;
+            background:#fff8; pointer-events:none; animation:rip .4s ease-out forwards; z-index:4; }
+  @keyframes rip { to { transform:scale(2); opacity:0; } }
+</style>
+</head>
+<body>
+<div id="bar"><span class="dot"></span><span id="label">Connecting…</span><span id="ctl" style="display:none;color:var(--ok)"> · 👆 control on</span></div>
+<button id="sound" type="button" title="Sound">🔇</button>
+<button id="fs" type="button" title="Fullscreen">⛶</button>
+
+<div id="stage"><img id="screen" alt="Shared screen" draggable="false"></div>
+
+<div id="center">
+  <!-- Lobby -->
+  <div class="panel" id="lobby">
+    <div class="big">Screen Share</div>
+    <div class="statusLine" id="statusLine"><span class="d"></span><span id="statusWord">Connecting…</span></div>
+    <div class="sub" id="lobbySub">Checking the phone…</div>
+    <button class="primary" id="showBtn" disabled>Show screen</button>
+  </div>
+  <!-- PIN -->
+  <form class="panel" id="pinForm" style="display:none">
+    <div class="big">Enter PIN</div>
+    <div class="sub">6-digit PIN from the phone</div>
+    <input id="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="off" required>
+    <div class="err" id="err"></div>
+    <button class="primary" type="submit" style="margin-top:14px">Continue</button>
+  </form>
+</div>
+
+<div id="toolbar">
+  <button type="button" data-action="back" title="Back">◁</button>
+  <button type="button" data-action="home" title="Home">○</button>
+  <button type="button" data-action="recents" title="Recent apps">▢</button>
+  <button type="button" data-action="notifications" title="Notifications">🔔</button>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const img = $('screen'), bar = $('bar'), label = $('label');
+  const center = $('center'), lobby = $('lobby'), pinForm = $('pinForm');
+
+  // /view/CODE -> that room; /v or /view -> default single room (PIN-only link)
+  const seg = (location.pathname.replace(/\/$/, '').split('/').pop() || '').toUpperCase();
+  const room = (seg === '' || seg === 'V' || seg === 'VIEW') ? 'MAIN' : seg;
+  let pin = new URLSearchParams(location.hash.slice(1)).get('pin') || '';
+
+  let ws, retry, objUrl = null, pending = null, decoding = false;
+  let live = false, control = false, watching = false;
+
+  function setLive(on) {
+    live = !!on;
+    bar.classList.toggle('online', live && !watching);
+    $('statusLine').classList.toggle('online', live);
+    $('statusWord').textContent = live ? 'Online' : 'Offline';
+    label.textContent = watching ? (live ? 'LIVE' : 'Phone offline…') : (live ? 'Online' : 'Offline');
+    if (!watching) {
+      $('showBtn').disabled = !live;
+      $('lobbySub').textContent = live ? 'The phone is sharing. Tap to watch.' : 'Waiting for the phone to come online…';
+    }
+  }
+  function setControl(on) { control = !!on; document.body.classList.toggle('control', control); $('ctl').style.display = (control && watching) ? 'inline' : 'none'; }
+
+  function showPanel(which) { // 'lobby' | 'pin' | null(stage)
+    center.style.display = which ? 'flex' : 'none';
+    lobby.style.display = which === 'lobby' ? 'block' : 'none';
+    pinForm.style.display = which === 'pin' ? 'block' : 'none';
+  }
+
+  pinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    pin = $('pin').value.trim();
+    showPanel('lobby');
+    $('statusWord').textContent = 'Connecting…';
+    connect();
+  });
+
+  // --- frame display (decode newest only) ---
+  function show(blob) {
+    if (decoding) { pending = blob; return; }
+    decoding = true;
+    const url = URL.createObjectURL(blob);
+    img.onload = img.onerror = () => {
+      if (objUrl) URL.revokeObjectURL(objUrl);
+      objUrl = url; decoding = false; img.style.display = 'block';
+      if (pending) { const b = pending; pending = null; show(b); }
+    };
+    img.src = url;
+  }
+
+  function connect() {
+    clearTimeout(retry);
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/view?room=${encodeURIComponent(room)}&pin=${encodeURIComponent(pin)}`);
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        try { const m = JSON.parse(e.data); if (m.type === 'status') { setLive(m.live); setControl(m.control); } } catch (_) {}
+        return;
+      }
+      const buf = e.data;
+      const kind = new Uint8Array(buf, 0, 1)[0];
+      if (kind === 1) { if (watching) show(new Blob([new Uint8Array(buf, 1)], { type: 'image/jpeg' })); }
+      else if (kind === 2) playPcm(buf);
+    };
+    ws.onclose = (e) => {
+      setLive(false);
+      if (e.code === 4003) { pin = ''; return askPin('Wrong PIN'); }
+      if (e.code === 4029) { $('statusWord').textContent = 'Blocked'; $('lobbySub').textContent = 'Too many wrong attempts. Try again in a minute.'; retry = setTimeout(connect, 60000); return; }
+      if (e.code === 4001) { $('statusWord').textContent = 'Error'; $('lobbySub').textContent = 'This link is not valid.'; return; }
+      if (e.code === 4013) { $('statusWord').textContent = 'Full'; $('lobbySub').textContent = 'Too many viewers.'; retry = setTimeout(connect, 3000); return; }
+      // 4004 (not live) or any drop: stay in Offline lobby and keep retrying
+      retry = setTimeout(connect, 3000);
+    };
+  }
+
+  function askPin(error) {
+    clearTimeout(retry);
+    watching = false; document.body.classList.remove('watching');
+    img.style.display = 'none';
+    showPanel('pin');
+    $('err').textContent = error || '';
+    $('pin').value = ''; $('pin').focus();
+  }
+
+  // --- Show screen ---
+  $('showBtn').addEventListener('click', () => {
+    if (!live) return;
+    enableSound();                 // user gesture: unlock audio
+    watching = true;
+    document.body.classList.add('watching');
+    $('sound').textContent = '🔊'; $('sound').classList.add('on');
+    setControl(control); setLive(true);
+    showPanel(null);
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'watch', on: true }));
+  });
+
+  // --- remote touch control ---
+  function sendInput(cmd) { if (control && watching && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', ...cmd })); }
+  function norm(e) { const r = img.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; }
+  function ripple(e) { const d = document.createElement('div'); d.className = 'ripple'; d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px'; document.body.appendChild(d); setTimeout(() => d.remove(), 450); }
+  let down = null;
+  img.addEventListener('pointerdown', (e) => { if (!control || !watching || e.button > 0) return; e.preventDefault(); img.setPointerCapture(e.pointerId); down = { ...norm(e), t: performance.now() }; ripple(e); });
+  img.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const up = norm(e), dt = performance.now() - down.t, r = img.getBoundingClientRect();
+    const moved = Math.hypot((up.x - down.x) * r.width, (up.y - down.y) * r.height);
+    if (moved < 10) { if (dt > 500) sendInput({ action: 'longpress', x: down.x, y: down.y, duration: Math.min(3000, dt) }); else sendInput({ action: 'tap', x: down.x, y: down.y }); }
+    else sendInput({ action: 'swipe', x1: down.x, y1: down.y, x2: up.x, y2: up.y, duration: Math.min(3000, Math.max(80, dt)) });
+    down = null;
+  });
+  img.addEventListener('pointercancel', () => { down = null; });
+  img.addEventListener('contextmenu', (e) => { if (control && watching) e.preventDefault(); });
+  document.querySelectorAll('#toolbar button').forEach((b) => b.addEventListener('click', () => sendInput({ action: b.dataset.action })));
+
+  // --- audio (24kHz mono PCM over Web Audio) ---
+  const AUDIO_RATE = 24000;
+  let actx = null, nextTime = 0, wantSound = false;
+  function enableSound() {
+    if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: AUDIO_RATE }); } catch (_) { actx = new (window.AudioContext || window.webkitAudioContext)(); } }
+    actx.resume(); wantSound = true; nextTime = 0;
+  }
+  function disableSound() { wantSound = false; if (actx) actx.suspend(); }
+  function playPcm(buf) {
+    if (!wantSound || !actx || actx.state !== 'running') return;
+    const pcm = new Int16Array(buf.slice(1));
+    if (!pcm.length) return;
+    const b = actx.createBuffer(1, pcm.length, AUDIO_RATE);
+    const ch = b.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+    const src = actx.createBufferSource(); src.buffer = b; src.connect(actx.destination);
+    const t = Math.max(actx.currentTime + 0.05, nextTime); src.start(t); nextTime = t + b.duration;
+  }
+  $('sound').addEventListener('click', () => {
+    const btn = $('sound');
+    if (wantSound) { disableSound(); btn.textContent = '🔇'; btn.classList.remove('on'); }
+    else { enableSound(); btn.textContent = '🔊'; btn.classList.add('on'); }
+  });
+  $('fs').addEventListener('click', () => { const el = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); });
+
+  // --- start ---
+  if (!/^[A-Z0-9]{3,12}$/.test(room)) { showPanel('lobby'); $('statusWord').textContent = 'Error'; $('lobbySub').textContent = 'This link is not valid.'; }
+  else { showPanel('lobby'); connect(); }
+</script>
+</body>
+</html>
