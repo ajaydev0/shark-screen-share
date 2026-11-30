@@ -154,6 +154,11 @@ function onPublisher(ws, url) {
           room.control = !!m.enabled;
           console.log(`[${code}] touch control ${room.control ? 'ON' : 'OFF'}`);
           broadcastStatus(room);
+        } else if (m && m.type === 'share') {
+          // Explicit stop from the phone (survives proxies that swallow the close code).
+          room.share = !!m.on;
+          console.log(`[${code}] screen share ${room.share ? 'ON' : 'OFF'} (from phone)`);
+          broadcastStatus(room);
         }
       } catch (_) {}
       return;

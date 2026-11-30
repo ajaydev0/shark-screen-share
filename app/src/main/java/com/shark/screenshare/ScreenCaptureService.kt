@@ -430,9 +430,9 @@ class ScreenCaptureService : Service() {
     private fun buildNotification(s: ShareState): Notification {
         val text = when {
             !s.running -> getString(R.string.notif_starting)
-            s.publicUrl != null && s.pin != null -> getString(R.string.notif_internet, s.publicUrl, s.pin, s.viewers)
-            s.publicUrl != null -> getString(R.string.notif_internet_nopin, s.publicUrl, s.viewers)
-            s.lanUrl != null -> s.lanUrl
+            s.publicUrl != null && s.pin != null -> getString(R.string.notif_internet, s.pin)
+            s.publicUrl != null -> getString(R.string.notif_internet_nopin)
+            s.lanUrl != null -> getString(R.string.notif_internet_nopin)
             else -> getString(R.string.no_network)
         }
         val openApp = PendingIntent.getActivity(

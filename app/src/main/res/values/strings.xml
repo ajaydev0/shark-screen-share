@@ -28,16 +28,13 @@
     <string name="relay_connecting">Connecting to server… (a sleeping free server can take up to a minute to wake)</string>
     <string name="relay_reconnecting">Connection lost — reconnecting…</string>
     <string name="relay_rejected">Server rejected this room. Stop and start again.</string>
-    <plurals name="relay_connected">
-        <item quantity="one">Connected · %d viewer</item>
-        <item quantity="other">Connected · %d viewers</item>
-    </plurals>
+    <string name="relay_connected">Connected</string>
 
     <string name="notif_channel">Screen sharing</string>
     <string name="notif_title">Sharing your screen</string>
     <string name="notif_starting">Starting…</string>
-    <string name="notif_internet">%1$s  ·  PIN %2$s  ·  %3$d watching</string>
-    <string name="notif_internet_nopin">%1$s  ·  no PIN  ·  %2$d watching</string>
+    <string name="notif_internet">Sharing your screen  ·  PIN %1$s</string>
+    <string name="notif_internet_nopin">Sharing your screen</string>
     <string name="notif_stop">Stop</string>
     <string name="no_network">No Wi-Fi/hotspot IP found. Connect to Wi-Fi or set a relay server.</string>
     <string name="copied">Link copied</string>

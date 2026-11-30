@@ -34,7 +34,8 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val data = result.data
             if (result.resultCode == Activity.RESULT_OK && data != null) {
-                val relayUrl = prefs.getString(KEY_RELAY_URL, "")?.takeIf { it.isNotBlank() }
+                val relayUrl = prefs.getString(KEY_RELAY_URL, DEFAULT_RELAY_URL)
+                    ?.takeIf { it.isNotBlank() } ?: DEFAULT_RELAY_URL
                 val control = prefs.getBoolean(KEY_CONTROL, false)
                 val requirePin = prefs.getBoolean(KEY_REQUIRE_PIN, true)
                 val room = prefs.getString(KEY_ROOM, "")?.takeIf { it.isNotEmpty() }
@@ -146,12 +147,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startFlow() {
-        val relayUrl = binding.serverInput.text?.toString()?.trim().orEmpty()
-        if (relayUrl.isNotEmpty() && relayUrl.toHttpUrlOrNull() == null) {
-            binding.serverLayout.error = getString(R.string.invalid_url)
-            return
-        }
-        binding.serverLayout.error = null
+        // Server URL is baked in and hidden from the UI; a saved value (if any) still wins.
+        val relayUrl = (prefs.getString(KEY_RELAY_URL, null)?.trim()?.trimEnd('/')
+            ?.takeIf { it.toHttpUrlOrNull() != null }) ?: DEFAULT_RELAY_URL
 
         val room = binding.roomInput.text?.toString()?.trim()?.uppercase().orEmpty()
         if (room.isNotEmpty() && !Regex("^[A-Z0-9]{6}$").matches(room)) {
@@ -234,21 +232,21 @@ class MainActivity : AppCompatActivity() {
         binding.roomLayout.isEnabled = !s.running
         binding.pinLayout.isEnabled = !s.running && binding.pinSwitch.isChecked
         if (s.publicUrl != null) {
-            binding.publicUrlText.text = s.publicUrl
+            // The link (server URL) is hidden; it's only sent via the "Share link" button.
+            binding.publicUrlText.visibility = View.GONE
             binding.pinText.text = if (s.pin != null)
                 getString(R.string.pin_label, s.pin.chunked(3).joinToString(" "))
             else getString(R.string.no_pin_label)
             binding.relayStatusText.text = when (s.relayStatus) {
-                RelayClient.Status.CONNECTED ->
-                    resources.getQuantityString(R.plurals.relay_connected, s.viewers, s.viewers)
+                RelayClient.Status.CONNECTED -> getString(R.string.relay_connected)
                 RelayClient.Status.RECONNECTING -> getString(R.string.relay_reconnecting)
                 RelayClient.Status.REJECTED -> getString(R.string.relay_rejected)
                 else -> getString(R.string.relay_connecting)
             }
         }
 
-        binding.lanCard.visibility = if (s.running && s.lanUrl != null) View.VISIBLE else View.GONE
-        binding.lanUrlText.text = s.lanUrl
+        // LAN card also hidden to keep addresses off-screen.
+        binding.lanCard.visibility = View.GONE
     }
 
     private companion object {
@@ -260,5 +258,6 @@ class MainActivity : AppCompatActivity() {
         const val KEY_AUDIO = "share_audio"
         const val KEY_ASKED_BATTERY = "asked_battery"
         const val KEY_AUTOSTART = "autostart"
+        const val DEFAULT_RELAY_URL = "https://shark-wen5.onrender.com"
     }
 }

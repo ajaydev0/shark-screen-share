@@ -76,7 +76,12 @@ class RelayClient(
     fun stop() {
         running = false
         sender?.interrupt()
-        socket?.close(1000, "stopped")
+        socket?.let {
+            // Tell the server this is a deliberate stop (so viewers see "Screen share: Off").
+            // A lost-internet disconnect never sends this, so the server keeps share "on".
+            runCatching { it.send(JSONObject().put("type", "share").put("on", false).toString()) }
+            it.close(1000, "stopped")
+        }
         socket = null
         scheduler.shutdownNow()
         client.dispatcher.executorService.shutdown()
