@@ -11,6 +11,7 @@
     <string name="perm_accessibility">Touch control (Accessibility)</string>
     <string name="perm_accessibility_ok">✓ Touch control enabled</string>
     <string name="perm_autostart">Autostart</string>
+    <string name="perm_autostart_ok">✓ Autostart (opened)</string>
 
     <string name="start_sharing">Start Screen Share</string>
     <string name="stop_sharing">Stop Screen Share</string>

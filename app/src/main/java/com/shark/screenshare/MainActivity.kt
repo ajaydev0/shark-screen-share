@@ -204,6 +204,9 @@ class MainActivity : AppCompatActivity() {
                 "com.miui.permcenter.autostart.AutoStartManagementActivity"
             )
             if (!tryStart(miui)) openAppDetails()
+            // Android has no API to read the autostart state, so mark it optimistically.
+            prefs.edit().putBoolean(KEY_AUTOSTART_DONE, true).apply()
+            binding.btnAutostart.setText(R.string.perm_autostart_ok)
         }
     }
 
@@ -220,6 +223,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnAccessibility.setText(if (a11yOk) R.string.perm_accessibility_ok else R.string.perm_accessibility)
         // Touch-control option only appears once the Accessibility permission is granted.
         binding.controlGroup.visibility = if (a11yOk) View.VISIBLE else View.GONE
+
+        // Autostart can't be detected by any API, so reflect the optimistic flag set on tap.
+        binding.btnAutostart.setText(
+            if (prefs.getBoolean(KEY_AUTOSTART_DONE, false)) R.string.perm_autostart_ok
+            else R.string.perm_autostart
+        )
     }
 
     private fun tryStart(intent: Intent): Boolean =
@@ -271,6 +280,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_AUDIO = "share_audio"
         const val KEY_ASKED_BATTERY = "asked_battery"
         const val KEY_AUTOSTART = "autostart"
+        const val KEY_AUTOSTART_DONE = "autostart_done"
         const val DEFAULT_RELAY_URL = "https://shark-wen5.onrender.com"
     }
 }

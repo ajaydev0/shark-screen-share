@@ -55,7 +55,9 @@ class RelayClient(
         .build()
 
     private val client = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
+        // Ping often so a dropped/half-open connection (e.g. a free host restarting) is
+        // detected in a few seconds and the client reconnects.
+        .pingInterval(8, TimeUnit.SECONDS)
         .connectTimeout(60, TimeUnit.SECONDS) // free hosting can take a while to wake up
         .build()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
