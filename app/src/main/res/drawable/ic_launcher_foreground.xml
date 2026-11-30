@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- shark fin -->
+    <path
+        android:fillColor="#39FF14"
+        android:pathData="M54,28 L73,53 L35,53 Z" />
+    <!-- terminal prompt: chevron -->
+    <path
+        android:strokeColor="#39FF14"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M39,61 L55,74 L39,87" />
+    <!-- terminal prompt: underscore -->
+    <path
+        android:strokeColor="#39FF14"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M62,87 L77,87" />
+</vector>

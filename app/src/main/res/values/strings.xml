@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Screen Share</string>
+    <string name="app_name">Shark</string>
     <string name="start_sharing">Start Screen Share</string>
     <string name="stop_sharing">Stop Screen Share</string>
     <string name="status_idle">Screen sharing is off</string>
