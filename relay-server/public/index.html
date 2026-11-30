@@ -3,40 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Screen Share</title>
+<title>Watch a shared screen</title>
 <style>
   :root { --bg:#0b0b0b; --fg:#e6e6e6; --muted:#8a8a8a; --accent:#e53935; --card:#161616; --line:#2a2a2a; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
                font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
   main { min-height:100%; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; }
-  form { display:flex; flex-direction:column; gap:12px; background:var(--card); padding:24px; border-radius:12px;
+  form { display:flex; flex-direction:column; gap:12px; background:var(--card); padding:24px; border-radius:14px;
          width:min(340px, 100%); box-sizing:border-box; }
   h1 { margin:0 0 4px; font-size:22px; }
   p { margin:0 0 8px; color:var(--muted); font-size:14px; }
   label { font-size:13px; color:var(--muted); }
-  input, button { font:inherit; font-size:18px; padding:12px; border-radius:8px; }
-  input { border:1px solid var(--line); background:#0d0d0d; color:var(--fg); letter-spacing:.2em; text-align:center; text-transform:uppercase; }
-  button { background:var(--accent); border:0; color:#fff; cursor:pointer; margin-top:4px; }
+  input, button { font:inherit; font-size:20px; padding:14px; border-radius:10px; }
+  input { border:1px solid var(--line); background:#0d0d0d; color:var(--fg); letter-spacing:.3em; text-align:center; }
+  button { background:var(--accent); border:0; color:#fff; cursor:pointer; margin-top:6px; font-weight:600; }
 </style>
 </head>
 <body>
 <main>
   <form id="f">
     <h1>Watch a shared screen</h1>
-    <p>Enter the room code and PIN shown in the Screen Share app.</p>
-    <label for="room">Room code</label>
-    <input id="room" maxlength="6" autocomplete="off" required pattern="[A-Za-z0-9]{6}">
+    <p>Enter the PIN shown in the Shark app.</p>
     <label for="pin">PIN</label>
-    <input id="pin" maxlength="6" inputmode="numeric" autocomplete="off" required pattern="\d{6}">
+    <input id="pin" maxlength="6" inputmode="numeric" autocomplete="off" required pattern="\d{6}" placeholder="000000">
     <button type="submit">Watch</button>
   </form>
 </main>
 <script>
   document.getElementById('f').addEventListener('submit', (e) => {
     e.preventDefault();
-    const room = document.getElementById('room').value.trim().toUpperCase();
     const pin = document.getElementById('pin').value.trim();
-    location.href = '/view/' + encodeURIComponent(room) + '#pin=' + encodeURIComponent(pin);
+    if (/^\d{6}$/.test(pin)) location.href = '/' + encodeURIComponent(pin); // -> /123456 (default room)
   });
 </script>
 </body>
