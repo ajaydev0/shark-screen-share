@@ -31,9 +31,17 @@
            width:min(340px, 100%); box-sizing:border-box; text-align:center; }
   .big { font-size:20px; font-weight:600; margin-bottom:6px; }
   .sub { color:var(--muted); font-size:14px; margin-bottom:18px; min-height:1em; }
-  .statusLine { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:14px; font-size:15px; }
-  .statusLine .d { width:10px; height:10px; border-radius:50%; background:var(--muted); }
-  .statusLine.online .d { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .statusLine { display:flex; align-items:center; justify-content:center; gap:8px; margin:6px 0; font-size:15px; }
+  .statusLine .d { width:10px; height:10px; border-radius:50%; background:#c0392b; }
+  .statusLine.on .d { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .statusLine b { font-weight:700; }
+  #statusBlock { margin-bottom:16px; }
+  #offline { position:fixed; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column;
+             gap:10px; background:#000a; color:var(--fg); z-index:2; text-align:center; padding:16px; }
+  #offline .t { font-size:20px; font-weight:600; }
+  #offline .s { color:var(--muted); font-size:14px; }
+  body.watching:not(.neton) #offline { display:flex; }
+  body.watching:not(.neton) #screen { filter:grayscale(1) brightness(.4); }
   button.primary { font:inherit; font-size:18px; font-weight:600; padding:14px 20px; border-radius:10px;
                    border:0; width:100%; color:#fff; background:var(--accent); cursor:pointer; }
   button.primary:disabled { background:#3a3a3a; color:#888; cursor:not-allowed; }
@@ -58,12 +66,16 @@
 <button id="fs" type="button" title="Fullscreen">⛶</button>
 
 <div id="stage"><img id="screen" alt="Shared screen" draggable="false"></div>
+<div id="offline"><div class="t">🌐 Phone is offline</div><div class="s">Internet lost — waiting for it to come back…</div></div>
 
 <div id="center">
   <!-- Lobby -->
   <div class="panel" id="lobby">
     <div class="big">Screen Share</div>
-    <div class="statusLine" id="statusLine"><span class="d"></span><span id="statusWord">Connecting…</span></div>
+    <div id="statusBlock">
+      <div class="statusLine" id="shareLine"><span class="d"></span><span>📱 Screen share: <b id="shareWord">…</b></span></div>
+      <div class="statusLine" id="netLine"><span class="d"></span><span>🌐 Internet: <b id="netWord">…</b></span></div>
+    </div>
     <div class="sub" id="lobbySub">Checking the phone…</div>
     <button class="primary" id="showBtn" disabled>Show screen</button>
   </div>
@@ -100,17 +112,23 @@
   let pin = pinFromPath || new URLSearchParams(location.hash.slice(1)).get('pin') || '';
 
   let ws, retry, objUrl = null, pending = null, decoding = false;
-  let live = false, control = false, watching = false;
+  let shareOn = false, netOn = false, control = false, watching = false;
 
-  function setLive(on) {
-    live = !!on;
-    bar.classList.toggle('online', live && !watching);
-    $('statusLine').classList.toggle('online', live);
-    $('statusWord').textContent = live ? 'Online' : 'Offline';
-    label.textContent = watching ? (live ? 'LIVE' : 'Phone offline…') : (live ? 'Online' : 'Offline');
+  // share = screen sharing on (last known); internet = phone currently reachable (frames only flow then)
+  function setStatus(share, internet) {
+    shareOn = !!share; netOn = !!internet;
+    $('shareLine').classList.toggle('on', shareOn);
+    $('shareWord').textContent = shareOn ? 'On' : 'Off';
+    $('netLine').classList.toggle('on', netOn);
+    $('netWord').textContent = netOn ? 'On' : 'Off';
+    document.body.classList.toggle('neton', netOn);
+
+    bar.classList.toggle('online', netOn && !watching);
+    label.textContent = watching ? (netOn ? 'LIVE' : 'Internet off…') : (netOn ? 'Online' : 'Offline');
     if (!watching) {
-      $('showBtn').disabled = !live;
-      $('lobbySub').textContent = live ? 'The phone is sharing. Tap to watch.' : 'Waiting for the phone to come online…';
+      $('showBtn').disabled = !netOn; // can only stream while the phone is reachable
+      $('lobbySub').textContent = netOn ? 'Tap to watch the screen.'
+        : (shareOn ? 'Screen share is on, but the phone has no internet.' : 'The phone is not sharing.');
     }
   }
   function setControl(on) { control = !!on; document.body.classList.toggle('control', control); $('ctl').style.display = (control && watching) ? 'inline' : 'none'; }
@@ -125,7 +143,7 @@
     e.preventDefault();
     pin = $('pin').value.trim();
     showPanel('lobby');
-    $('statusWord').textContent = 'Connecting…';
+    $('lobbySub').textContent = 'Connecting…';
     connect();
   });
 
@@ -149,7 +167,7 @@
     ws.binaryType = 'arraybuffer';
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
-        try { const m = JSON.parse(e.data); if (m.type === 'status') { setLive(m.live); setControl(m.control); } } catch (_) {}
+        try { const m = JSON.parse(e.data); if (m.type === 'status') { setStatus(m.share ?? m.live, m.internet ?? m.live); setControl(m.control); } } catch (_) {}
         return;
       }
       const buf = e.data;
@@ -158,11 +176,12 @@
       else if (kind === 2) playPcm(buf);
     };
     ws.onclose = (e) => {
-      setLive(false);
+      setStatus(shareOn && e.code !== 1000, false); // keep last-known share unless the server says ended
       if (e.code === 4003) { pin = ''; return askPin('Wrong PIN'); }
-      if (e.code === 4029) { $('statusWord').textContent = 'Blocked'; $('lobbySub').textContent = 'Too many wrong attempts. Try again in a minute.'; retry = setTimeout(connect, 60000); return; }
-      if (e.code === 4001) { $('statusWord').textContent = 'Error'; $('lobbySub').textContent = 'This link is not valid.'; return; }
-      if (e.code === 4013) { $('statusWord').textContent = 'Full'; $('lobbySub').textContent = 'Too many viewers.'; retry = setTimeout(connect, 3000); return; }
+      if (e.code === 4029) { $('lobbySub').textContent = 'Too many wrong attempts. Try again in a minute.'; retry = setTimeout(connect, 60000); return; }
+      if (e.code === 4001) { $('lobbySub').textContent = 'This link is not valid.'; return; }
+      if (e.code === 4013) { $('lobbySub').textContent = 'Too many viewers.'; retry = setTimeout(connect, 3000); return; }
+      if (e.code === 4004) setStatus(false, false); // server says the room has ended
       // 4004 (not live) or any drop: stay in Offline lobby and keep retrying
       retry = setTimeout(connect, 3000);
     };
@@ -179,12 +198,12 @@
 
   // --- Show screen ---
   $('showBtn').addEventListener('click', () => {
-    if (!live) return;
+    if (!netOn) return;
     enableSound();                 // user gesture: unlock audio
     watching = true;
     document.body.classList.add('watching');
     $('sound').textContent = '🔊'; $('sound').classList.add('on');
-    setControl(control); setLive(true);
+    setControl(control); setStatus(shareOn, netOn);
     showPanel(null);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'watch', on: true }));
   });
@@ -233,7 +252,7 @@
   $('fs').addEventListener('click', () => { const el = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); });
 
   // --- start ---
-  if (!/^[A-Z0-9]{3,12}$/.test(room)) { showPanel('lobby'); $('statusWord').textContent = 'Error'; $('lobbySub').textContent = 'This link is not valid.'; }
+  if (!/^[A-Z0-9]{3,12}$/.test(room)) { showPanel('lobby'); $('lobbySub').textContent = 'This link is not valid.'; }
   else { showPanel('lobby'); connect(); }
 </script>
 </body>

@@ -81,7 +81,13 @@ function notifyViewerCount(room) {
 }
 
 function statusOf(room) {
-  return { type: 'status', live: !!room.publisher, control: !!room.publisher && room.control };
+  return {
+    type: 'status',
+    share: !!room.share,         // screen sharing on (last known state; stays on if internet drops)
+    internet: !!room.publisher,  // phone currently reachable
+    control: !!room.publisher && room.control,
+    live: !!room.publisher,      // kept for older viewers
+  };
 }
 
 function broadcastStatus(room) {
@@ -129,11 +135,12 @@ function onPublisher(ws, url) {
     room.expiry = null;
     if (room.publisher && room.publisher !== ws) room.publisher.close(4010, 'replaced');
   } else {
-    room = { code, pin, publisher: null, viewers: new Set(), lastFrame: null, expiry: null, control: false };
+    room = { code, pin, publisher: null, viewers: new Set(), lastFrame: null, expiry: null, control: false, share: false };
     rooms.set(code, room);
   }
   room.publisher = ws;
   room.control = false; // phone re-announces it after connecting
+  room.share = true;    // screen sharing is on while the phone is connected
   console.log(`[${code}] publisher connected (${rooms.size} rooms)`);
   notifyViewerCount(room);
   broadcastStatus(room);
@@ -161,15 +168,20 @@ function onPublisher(ws, url) {
     }
   });
 
-  ws.on('close', () => {
+  ws.on('close', (code) => {
     if (room.publisher !== ws) return;
-    room.publisher = null;
+    room.publisher = null;      // internet/reachability is now off
     room.control = false;
-    room.lastFrame = null; // don't serve a stale frame as if it were live
-    console.log(`[${code}] publisher disconnected`);
+    room.lastFrame = null;      // don't serve a stale frame as if it were live
+    // A clean 1000 close = the user pressed Stop (share off). Any other close = internet lost,
+    // so screen share stays "on" (last-known) until the phone reconnects or the grace expires.
+    if (code === 1000) room.share = false;
+    console.log(`[${code}] publisher gone (code ${code}, share=${room.share})`);
     broadcastStatus(room);
     room.expiry = setTimeout(() => {
       if (room.publisher) return;
+      room.share = false;
+      broadcastStatus(room);
       for (const v of room.viewers) v.close(4004, 'ended');
       rooms.delete(code);
       console.log(`[${code}] room closed`);
@@ -265,15 +277,16 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-// Heartbeat: drop dead connections and keep proxies from idling us out.
+// Heartbeat: ping often so a phone that loses internet is detected in a few seconds
+// (otherwise viewers keep seeing "Online" until TCP times out ~40-50s later).
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (!ws.isAlive) { ws.terminate(); continue; }
+    if (!ws.isAlive) { ws.terminate(); continue; } // missed the previous ping -> dead
     ws.isAlive = false;
-    ws.ping();
+    try { ws.ping(); } catch (_) { ws.terminate(); }
   }
   const now = Date.now();
   for (const [ip, f] of failures) if (f.until <= now) failures.delete(ip);
-}, 25_000).unref();
+}, 4_000).unref();
 
 server.listen(PORT, () => console.log(`Screen Share relay listening on :${PORT}`));
