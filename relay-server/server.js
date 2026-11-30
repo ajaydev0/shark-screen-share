@@ -316,4 +316,5 @@ setInterval(() => {
   for (const [ip, f] of failures) if (f.until <= now) failures.delete(ip);
 }, 4_000).unref();
 
+console.log('Shark relay build: robust-viewer-v2');
 server.listen(PORT, () => console.log(`Screen Share relay listening on :${PORT}`));
