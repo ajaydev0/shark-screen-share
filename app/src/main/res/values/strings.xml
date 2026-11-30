@@ -1,6 +1,9 @@
 <resources>
     <string name="app_name">Shark</string>
-    <string name="perm_title">Permissions &amp; setup</string>
+    <string name="app_subtitle">Share your phone screen over the internet.</string>
+    <string name="perm_caption">Grant these once. Tap a button; a ✓ means it\'s done.</string>
+    <string name="options_title">OPTIONS</string>
+    <string name="perm_title">PERMISSIONS &amp; SETUP</string>
     <string name="perm_notif">Notifications</string>
     <string name="perm_notif_ok">✓ Notifications allowed</string>
     <string name="perm_battery">Battery: allow in background</string>

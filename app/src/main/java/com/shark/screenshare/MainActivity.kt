@@ -66,7 +66,6 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.serverInput.setText(prefs.getString(KEY_RELAY_URL, ""))
         binding.pinInput.setText(prefs.getString(KEY_PIN, ""))
         binding.audioSwitch.isChecked = prefs.getBoolean(KEY_AUDIO, false)
         binding.audioSwitch.setOnCheckedChangeListener { _, checked ->
@@ -106,15 +105,7 @@ class MainActivity : AppCompatActivity() {
                 startFlow()
             }
         }
-        binding.autoSwitch.isChecked = prefs.getBoolean(KEY_AUTOSTART, true)
-        binding.autoSwitch.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean(KEY_AUTOSTART, checked).apply()
-        }
-
         setupPermissionButtons()
-        val askedBatteryNow = maybeAskBatteryExemption()
-        binding.publicUrlText.setOnClickListener { copy(it as TextView) }
-        binding.lanUrlText.setOnClickListener { copy(it as TextView) }
         binding.shareButton.setOnClickListener {
             val s = ScreenCaptureService.state
             val text = s.shareUrl ?: s.publicUrl ?: return@setOnClickListener
@@ -122,15 +113,6 @@ class MainActivity : AppCompatActivity() {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
             }, null))
-        }
-
-        // Auto-start sharing on a fresh launch so no "Start" tap is needed — the only tap left is
-        // Android's own "Start now" consent, which can't be skipped. Skipped on first run while the
-        // battery dialog is up, and when already sharing.
-        if (savedInstanceState == null && !askedBatteryNow &&
-            prefs.getBoolean(KEY_AUTOSTART, true) && !ScreenCaptureService.isRunning
-        ) {
-            binding.root.post { if (!ScreenCaptureService.isRunning) startFlow() }
         }
     }
 
@@ -141,7 +123,7 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean(KEY_CONTROL, false).apply()
         }
         binding.controlSwitch.isChecked = prefs.getBoolean(KEY_CONTROL, false)
-        refreshPermissionButtons()
+        refreshPermissionButtons() // also shows/hides the touch-control option
         ScreenCaptureService.onStateChanged = { render(it) }
         render(ScreenCaptureService.state)
     }
@@ -186,29 +168,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             requestScreenCapture()
         }
-    }
-
-    /** Ask once to be exempt from battery optimization, so sharing survives the screen turning off. */
-    @SuppressLint("BatteryLife")
-    private fun maybeAskBatteryExemption(): Boolean {
-        if (prefs.getBoolean(KEY_ASKED_BATTERY, false)) return false
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm.isIgnoringBatteryOptimizations(packageName)) return false
-        prefs.edit().putBoolean(KEY_ASKED_BATTERY, true).apply()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.battery_title)
-            .setMessage(R.string.battery_msg)
-            .setPositiveButton(R.string.open_settings) { _, _ ->
-                runCatching {
-                    startActivity(
-                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                            .setData("package:$packageName".toUri())
-                    )
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-        return true
     }
 
     private fun requestScreenCapture() {
@@ -259,6 +218,8 @@ class MainActivity : AppCompatActivity() {
 
         val a11yOk = RemoteControlService.isEnabled(this)
         binding.btnAccessibility.setText(if (a11yOk) R.string.perm_accessibility_ok else R.string.perm_accessibility)
+        // Touch-control option only appears once the Accessibility permission is granted.
+        binding.controlGroup.visibility = if (a11yOk) View.VISIBLE else View.GONE
     }
 
     private fun tryStart(intent: Intent): Boolean =
@@ -277,18 +238,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(s: ShareState) {
-        binding.serverLayout.isEnabled = !s.running
         binding.toggleButton.setText(if (s.running) R.string.stop_sharing else R.string.start_sharing)
         binding.statusText.setText(if (s.running) R.string.status_live else R.string.status_idle)
 
         binding.internetCard.visibility = if (s.running && s.publicUrl != null) View.VISIBLE else View.GONE
         binding.pinSwitch.isEnabled = !s.running
         binding.audioSwitch.isEnabled = !s.running
-        binding.autoSwitch.isEnabled = !s.running
+        binding.controlSwitch.isEnabled = !s.running
         binding.pinLayout.isEnabled = !s.running && binding.pinSwitch.isChecked
         if (s.publicUrl != null) {
-            // The link (server URL) is hidden; it's only sent via the "Share link" button.
-            binding.publicUrlText.visibility = View.GONE
             binding.pinText.text = if (s.pin != null)
                 getString(R.string.pin_label, s.pin.chunked(3).joinToString(" "))
             else getString(R.string.no_pin_label)
