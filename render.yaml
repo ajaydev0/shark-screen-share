@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: screenshare-relay
+    name: shark
     runtime: node
     rootDir: relay-server
     plan: free
