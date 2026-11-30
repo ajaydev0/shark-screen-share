@@ -213,8 +213,10 @@ class ScreenCaptureService : Service() {
                 ?: String.format(Locale.US, "%06d", random.nextInt(1_000_000))
             pin = code
             val room = code
-            publicUrl = "$relayUrl/$code"
-            shareUrl = publicUrl
+            // Use the named-room path (/view/<pin>) so each PIN is its own stream. This format
+            // works on the currently deployed server too (no redeploy needed for multi-device).
+            publicUrl = "$relayUrl/view/$code"
+            shareUrl = "$relayUrl/view/$code#pin=$code"
             relay = RelayClient(relayUrl, room, pin ?: "", frames, object : RelayClient.Listener {
                 override fun onStatus(status: RelayClient.Status) = updateState { it.copy(relayStatus = status) }
                 override fun onViewers(count: Int) = updateState { it.copy(viewers = count) }
