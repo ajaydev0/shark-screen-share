@@ -206,29 +206,15 @@ class ScreenCaptureService : Service() {
         var shareUrl: String? = null
         var pin: String? = null
         if (relayUrl != null) {
-            val cr = customRoom?.trim()?.uppercase()
-            val room: String
-            val viewPath: String
-            when {
-                cr.isNullOrEmpty() -> { room = DEFAULT_ROOM; viewPath = "v" }   // PIN-only single room
-                ROOM_REGEX.matches(cr) -> { room = cr; viewPath = "view/$cr" } // named room
-                else -> {                                                       // fallback: random
-                    room = (1..6).map { ROOM_ALPHABET[random.nextInt(ROOM_ALPHABET.length)] }.joinToString("")
-                    viewPath = "view/$room"
-                }
-            }
-            pin = when {
-                !requirePin -> null
-                customPin != null && PIN_REGEX.matches(customPin) -> customPin
-                else -> String.format(Locale.US, "%06d", random.nextInt(1_000_000))
-            }
-            // Shortest link for the default room with a PIN: put the PIN straight in the path (/123456).
-            publicUrl = if (viewPath == "v" && pin != null) "$relayUrl/$pin" else "$relayUrl/$viewPath"
-            shareUrl = when {
-                viewPath == "v" && pin != null -> publicUrl            // PIN already in the path
-                pin != null -> "$publicUrl#pin=$pin"                   // named room: PIN in the hash
-                else -> publicUrl
-            }
+            // The PIN is this device's identity: it's both the room id and the key, so each device
+            // with a different PIN is its own stream and many can share at once. A viewer opening
+            // /<pin> sees exactly the device whose PIN that is.
+            val code = customPin?.takeIf { PIN_REGEX.matches(it) }
+                ?: String.format(Locale.US, "%06d", random.nextInt(1_000_000))
+            pin = code
+            val room = code
+            publicUrl = "$relayUrl/$code"
+            shareUrl = publicUrl
             relay = RelayClient(relayUrl, room, pin ?: "", frames, object : RelayClient.Listener {
                 override fun onStatus(status: RelayClient.Status) = updateState { it.copy(relayStatus = status) }
                 override fun onViewers(count: Int) = updateState { it.copy(viewers = count) }

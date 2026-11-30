@@ -24,8 +24,8 @@
 
     <string name="room_hint">Fixed room code (optional)</string>
     <string name="room_helper">6 letters/numbers, e.g. 7FM6RU. Leave empty for a short PIN-only link (…/v), one phone at a time.</string>
-    <string name="pin_hint">Fixed PIN (optional)</string>
-    <string name="pin_input_helper">6 digits, e.g. 000000. Leave empty for a new PIN each time.</string>
+    <string name="pin_hint">This device\'s PIN</string>
+    <string name="pin_input_helper">6 digits. Viewers open …/&lt;PIN&gt; to see THIS device. Give each device a DIFFERENT PIN. Leave empty for a random one.</string>
     <string name="invalid_room">Room code must be exactly 6 letters or numbers</string>
     <string name="invalid_pin">PIN must be exactly 6 digits</string>
 

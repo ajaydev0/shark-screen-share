@@ -1,6 +1,7 @@
 package com.shark.screenshare
 
 import android.os.SystemClock
+import android.util.Log
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -91,10 +92,12 @@ class RelayClient(
 
     private fun connect() {
         if (!running) return
+        Log.i(TAG, "connecting to $publishUrl")
         listener.onStatus(if (attempts.get() == 0) Status.CONNECTING else Status.RECONNECTING)
         val handled = AtomicBoolean(false)
         client.newWebSocket(Request.Builder().url(publishUrl).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.i(TAG, "publish socket OPEN (http ${response.code})")
                 if (!running) {
                     webSocket.close(1000, null)
                     return
@@ -129,6 +132,7 @@ class RelayClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "publish socket FAILURE (http ${response?.code}): ${t.javaClass.simpleName}: ${t.message}")
                 if (handled.compareAndSet(false, true)) onDisconnected(webSocket, null)
             }
         })
@@ -201,6 +205,7 @@ class RelayClient(
     }
 
     private companion object {
+        const val TAG = "RelayClient"
         const val MIN_INTERVAL_MS = 100L          // ~10 fps over the internet
         const val MAX_QUEUE_BYTES = 512L * 1024
         const val TYPE_VIDEO: Byte = 1
