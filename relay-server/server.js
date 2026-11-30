@@ -122,6 +122,27 @@ function pinEq(a, b) {
   return pinMatches(a, b);
 }
 
+function newRoom(code, pin) {
+  return { code, pin, publisher: null, viewers: new Set(), lastFrame: null, expiry: null, control: false, share: false };
+}
+
+// Decide if a viewer is allowed to see frames, using the pin it supplied. Never closes the
+// socket (Render's proxy swallows WS close codes); failures are reported with a data message.
+function reauthViewer(room, ws) {
+  const claimed = ws.claimedPin === '' ? null : ws.claimedPin;
+  if (room.pin === null) { ws.authed = true; return; } // open room, or no publisher pin yet
+  if (isBlocked(ws.ip)) { ws.authed = false; sendJson(ws, { type: 'autherror', reason: 'blocked' }); return; }
+  if (pinEq(claimed, room.pin)) { ws.authed = true; failures.delete(ws.ip); }
+  else { ws.authed = false; recordFailure(ws.ip); sendJson(ws, { type: 'autherror', reason: 'wrongpin' }); }
+}
+
+function deleteRoomIfEmpty(room) {
+  if (!room.publisher && room.viewers.size === 0 && !room.expiry) {
+    rooms.delete(room.code);
+    console.log(`[${room.code}] room removed (empty)`);
+  }
+}
+
 function onPublisher(ws, url) {
   const code = resolveRoom(url.searchParams.get('room'));
   const rawPin = url.searchParams.get('pin') || '';
@@ -129,19 +150,24 @@ function onPublisher(ws, url) {
   if (!validRoom(code) || (pin !== null && !PIN_RE.test(pin))) return ws.close(4001, 'bad params');
 
   let room = rooms.get(code);
-  if (room) {
+  if (room && room.publisher) {
+    // Another phone is live here: the newcomer must know the pin to take over.
     if (!pinEq(pin, room.pin)) return ws.close(4009, 'room taken');
-    clearTimeout(room.expiry);
-    room.expiry = null;
-    if (room.publisher && room.publisher !== ws) room.publisher.close(4010, 'replaced');
-  } else {
-    room = { code, pin, publisher: null, viewers: new Set(), lastFrame: null, expiry: null, control: false, share: false };
+    room.publisher.close(4010, 'replaced');
+  }
+  if (!room) {
+    room = newRoom(code, pin);
     rooms.set(code, room);
   }
+  clearTimeout(room.expiry);
+  room.expiry = null;
+  room.pin = pin;       // the phone defines the room's pin (may be null for an open room)
   room.publisher = ws;
   room.control = false; // phone re-announces it after connecting
   room.share = true;    // screen sharing is on while the phone is connected
-  console.log(`[${code}] publisher connected (${rooms.size} rooms)`);
+  // Re-check viewers that were waiting before this phone (and its pin) arrived.
+  for (const v of room.viewers) reauthViewer(room, v);
+  console.log(`[${code}] publisher connected (${rooms.size} rooms, ${room.viewers.size} viewers)`);
   notifyViewerCount(room);
   broadcastStatus(room);
 
@@ -166,8 +192,8 @@ function onPublisher(ws, url) {
     // First byte tags the payload: 1 = video JPEG, 2 = audio PCM. Only video is cached for late joiners.
     if (data.length && data[0] === 1) room.lastFrame = data;
     for (const v of room.viewers) {
-      // Only viewers who pressed "Show screen" (watching) receive frames/audio.
-      if (v.watching && v.readyState === v.OPEN && v.bufferedAmount < VIEWER_BUFFER_LIMIT) {
+      // Only authenticated viewers who pressed "Show screen" receive frames/audio.
+      if (v.authed && v.watching && v.readyState === v.OPEN && v.bufferedAmount < VIEWER_BUFFER_LIMIT) {
         v.send(data, { binary: true });
       }
     }
@@ -184,39 +210,34 @@ function onPublisher(ws, url) {
     console.log(`[${code}] publisher gone (code ${code}, share=${room.share})`);
     broadcastStatus(room);
     room.expiry = setTimeout(() => {
+      room.expiry = null;
       if (room.publisher) return;
       room.share = false;
-      broadcastStatus(room);
-      for (const v of room.viewers) v.close(4004, 'ended');
-      rooms.delete(code);
-      console.log(`[${code}] room closed`);
+      broadcastStatus(room);           // viewers stay connected and just show Offline
+      deleteRoomIfEmpty(room);         // only drop the room once nobody is watching
     }, ROOM_GRACE_MS);
   });
 }
 
 function onViewer(ws, url, req) {
-  const ip = clientIp(req);
-  const code = resolveRoom(url.searchParams.get('room'));
-  const pin = url.searchParams.get('pin') || '';
-  if (!validRoom(code)) return ws.close(4001, 'bad params');
-  if (isBlocked(ip)) return ws.close(4029, 'too many attempts');
-
-  const room = rooms.get(code);
-  if (!room) return ws.close(4004, 'not live');
-  if (room.pin !== null) { // password-protected room
-    if (pin === '') return ws.close(4003, 'pin required'); // just opening the link: no penalty
-    if (!PIN_RE.test(pin) || !pinMatches(pin, room.pin)) {
-      recordFailure(ip);
-      return ws.close(4003, 'wrong pin');
-    }
-    failures.delete(ip);
-  }
-  if (room.viewers.size >= MAX_VIEWERS_PER_ROOM) return ws.close(4013, 'room full');
-
+  ws.ip = clientIp(req);
+  ws.claimedPin = url.searchParams.get('pin') || '';
   ws.watching = false; // becomes true when the viewer presses "Show screen"
+  ws.authed = false;
+  const code = resolveRoom(url.searchParams.get('room'));
+  if (!validRoom(code)) { sendJson(ws, { type: 'autherror', reason: 'badlink' }); return; }
+
+  // The viewer may arrive before the phone. Create a "waiting" room so the connection stays
+  // open (Render swallows close frames, so we must never rely on closing a viewer) and it
+  // flips to live via a status message once the phone connects.
+  let room = rooms.get(code);
+  if (!room) { room = newRoom(code, null); rooms.set(code, room); }
+  if (room.viewers.size >= MAX_VIEWERS_PER_ROOM) { sendJson(ws, { type: 'autherror', reason: 'full' }); return; }
+
   room.viewers.add(ws);
+  reauthViewer(room, ws);       // sets ws.authed; sends autherror if the pin is wrong/blocked
   notifyViewerCount(room);
-  sendJson(ws, statusOf(room)); // lets the page show Online/Offline before any frame
+  sendJson(ws, statusOf(room)); // lets the page show Screen share / Internet before any frame
 
   // Messages from the viewer: { type:'watch', on } to start/stop the stream, { type:'input', ... } for touch.
   let windowStart = 0;
@@ -228,11 +249,11 @@ function onViewer(ws, url, req) {
     if (!m) return;
     if (m.type === 'watch') {
       ws.watching = !!m.on;
-      if (ws.watching && room.publisher && room.lastFrame) ws.send(room.lastFrame, { binary: true });
+      if (ws.watching && ws.authed && room.publisher && room.lastFrame) ws.send(room.lastFrame, { binary: true });
       return;
     }
     if (m.type === 'input') {
-      if (!room.control || !room.publisher) return;
+      if (!ws.authed || !room.control || !room.publisher) return;
       const now = Date.now();
       if (now - windowStart > 1000) { windowStart = now; inWindow = 0; }
       if (++inWindow > MAX_INPUTS_PER_SEC) return;
@@ -244,6 +265,7 @@ function onViewer(ws, url, req) {
   ws.on('close', () => {
     room.viewers.delete(ws);
     notifyViewerCount(room);
+    deleteRoomIfEmpty(room);
   });
 }
 

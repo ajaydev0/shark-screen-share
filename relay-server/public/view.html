@@ -167,7 +167,11 @@
     ws.binaryType = 'arraybuffer';
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
-        try { const m = JSON.parse(e.data); if (m.type === 'status') { setStatus(m.share ?? m.live, m.internet ?? m.live); setControl(m.control); } } catch (_) {}
+        try {
+          const m = JSON.parse(e.data);
+          if (m.type === 'status') { setStatus(m.share ?? m.live, m.internet ?? m.live); setControl(m.control); }
+          else if (m.type === 'autherror') onAuthError(m.reason);
+        } catch (_) {}
         return;
       }
       const buf = e.data;
@@ -175,16 +179,20 @@
       if (kind === 1) { if (watching) show(new Blob([new Uint8Array(buf, 1)], { type: 'image/jpeg' })); }
       else if (kind === 2) playPcm(buf);
     };
-    ws.onclose = (e) => {
-      setStatus(shareOn && e.code !== 1000, false); // keep last-known share unless the server says ended
-      if (e.code === 4003) { pin = ''; return askPin('Wrong PIN'); }
-      if (e.code === 4029) { $('lobbySub').textContent = 'Too many wrong attempts. Try again in a minute.'; retry = setTimeout(connect, 60000); return; }
-      if (e.code === 4001) { $('lobbySub').textContent = 'This link is not valid.'; return; }
-      if (e.code === 4013) { $('lobbySub').textContent = 'Too many viewers.'; retry = setTimeout(connect, 3000); return; }
-      if (e.code === 4004) setStatus(false, false); // server says the room has ended
-      // 4004 (not live) or any drop: stay in Offline lobby and keep retrying
+    ws.onclose = () => {
+      // The server never closes us deliberately (its close codes get swallowed by proxies);
+      // a close here is a real network drop, so just show offline and reconnect.
+      setStatus(false, false);
       retry = setTimeout(connect, 3000);
     };
+  }
+
+  // Problems are reported by the server as data messages (not close codes).
+  function onAuthError(reason) {
+    if (reason === 'wrongpin') { pin = ''; return askPin('Wrong PIN'); }
+    if (reason === 'blocked') { $('lobbySub').textContent = 'Too many wrong attempts. Try again in a minute.'; return; }
+    if (reason === 'full') { $('lobbySub').textContent = 'Too many viewers right now.'; return; }
+    if (reason === 'badlink') { $('lobbySub').textContent = 'This link is not valid.'; return; }
   }
 
   function askPin(error) {
